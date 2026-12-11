@@ -206,6 +206,7 @@ __device__ __forceinline__ void node_visibility_and_size(
     const int image_width,
     const int image_height,
     const float near_full_dist,
+    const float fisheye_max_theta,
     bool &visible,
     float &projected
 )
@@ -277,6 +278,13 @@ __device__ __forceinline__ void node_visibility_and_size(
             // 大节点最多只多探出 2 米，不会因为半径本身就大而被过度放宽。
             const float margin_extra = fminf(radius * (narrow_fov_margin - 1.0f), 2.0f);
             visible = sphere_visible(x, y, z, radius + margin_extra, w2c, frustum_planes);
+        }
+        else if(fisheye_max_theta > 0.0f)
+        {
+            // A sphere containing the camera cannot be rejected by an angular cone.
+            const float ratio = radius / distance;
+            visible = ratio >= 1.0f
+                || theta - fmaxf(asinf(fmaxf(ratio, 0.0f)), 0.02f) <= fisheye_max_theta;
         }
         else
         {
@@ -354,7 +362,7 @@ __global__ void traverse_level_kernel(
         x, y, z, radii[node], sizes[node],
         cam_pos, w2c, K, frustum_planes,
         camera_model, k1, k2, k3, k4, image_width, image_height,
-        near_full_dist,
+        near_full_dist, 0.0f,
         visible, projected);
     if(!visible)
     {
@@ -416,7 +424,8 @@ __global__ void traverse_level_active_kernel(
     int32_t *__restrict__ overflow,
     int32_t *__restrict__ exact_leaf_count,
     int32_t *__restrict__ proxy_count,
-    int32_t *__restrict__ active_ids
+    int32_t *__restrict__ active_ids,
+    float fisheye_max_theta
 )
 {
     const int32_t index = blockIdx.x * blockDim.x + threadIdx.x;
@@ -435,7 +444,7 @@ __global__ void traverse_level_active_kernel(
         x, y, z, radii[node], sizes[node],
         cam_pos, w2c, K, frustum_planes,
         camera_model, k1, k2, k3, k4, image_width, image_height,
-        near_full_dist,
+        near_full_dist, fisheye_max_theta,
         visible, projected);
     if(!visible)
     {
@@ -644,7 +653,8 @@ void launch_lod_select_active_topdown_kernels(
     at::Tensor &counts,
     at::Tensor &frontier_a,
     at::Tensor &frontier_b,
-    at::Tensor &frustum_planes
+    at::Tensor &frustum_planes,
+    float fisheye_max_theta
 )
 {
     const int64_t num_nodes = centers.size(0);
@@ -712,7 +722,8 @@ void launch_lod_select_active_topdown_kernels(
             counts.data_ptr<int32_t>() + 3,
             counts.data_ptr<int32_t>() + 4,
             counts.data_ptr<int32_t>() + 5,
-            active_ids.data_ptr<int32_t>()
+            active_ids.data_ptr<int32_t>(),
+            fisheye_max_theta
         );
         C10_CUDA_KERNEL_LAUNCH_CHECK();
     }

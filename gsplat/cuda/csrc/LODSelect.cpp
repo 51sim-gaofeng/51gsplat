@@ -372,7 +372,8 @@ lod_select_active_topdown_workspace(
     at::Tensor frontier_a,
     at::Tensor frontier_b,
     at::Tensor counts,
-    at::Tensor frustum_planes
+    at::Tensor frustum_planes,
+    double fisheye_max_theta
 )
 {
     DEVICE_GUARD(centers);
@@ -503,7 +504,8 @@ lod_select_active_topdown_workspace(
         counts,
         frontier_a,
         frontier_b,
-        frustum_planes
+        frustum_planes,
+        static_cast<float>(fisheye_max_theta)
     );
 
     auto counts_cpu = counts.to(at::kCPU);
@@ -600,3 +602,22 @@ void register_lod_select_cuda_impl(torch::Library &m)
     m.impl("lod_map_active_resident", &lod_map_active_resident);
 }
 } // namespace gsplat
+
+#ifdef GSPLAT_LOD_SELECTOR_OVERLAY
+TORCH_LIBRARY_FRAGMENT(gsplat, m)
+{
+    m.def(
+        "lod_select_active_topdown_workspace_fisheye(Tensor centers, Tensor sizes, Tensor radii, Tensor children, Tensor is_leaf, "
+        "Tensor leaf_starts, Tensor leaf_lengths, Tensor root_ids, Tensor cam_pos, Tensor w2c, Tensor K, "
+        "int image_width, int image_height, float near_plane, float error_threshold_px, float near_full_dist, int max_depth, "
+        "int exact_capacity, int proxy_pool_offset, int camera_model, Tensor? radial_coeffs, Tensor(a!) active_ids, "
+        "Tensor(b!) frontier_a, Tensor(c!) frontier_b, Tensor(d!) counts, Tensor(e!) frustum_planes, "
+        "float fisheye_max_theta) -> (Tensor(a!), int, int, bool)"
+    );
+}
+
+TORCH_LIBRARY_IMPL(gsplat, CUDA, m)
+{
+    m.impl("lod_select_active_topdown_workspace_fisheye", &gsplat::lod_select_active_topdown_workspace);
+}
+#endif

@@ -71,7 +71,8 @@ void launch_lod_select_active_topdown_kernels(
     at::Tensor &counts,
     at::Tensor &frontier_a,
     at::Tensor &frontier_b,
-    at::Tensor &frustum_planes
+    at::Tensor &frustum_planes,
+    float fisheye_max_theta = 0.0f
 );
 
 void launch_lod_map_active_resident_kernel(
