@@ -434,18 +434,19 @@ class GaussianInferenceRenderer:
             raise ValueError("camera_model='ftheta' requires ftheta_coeffs")
         from gsplat.cuda._wrapper import FThetaPolynomialType
 
-        if int(coeffs.reference_poly) != int(FThetaPolynomialType.ANGLE_TO_PIXELDIST):
-            raise ValueError("Ftheta inference requires ANGLE_TO_PIXELDIST reference")
+        direct = int(coeffs.reference_poly) == getattr(FThetaPolynomialType, 'BIDIRECTIONAL', None)
+        if not direct and int(coeffs.reference_poly) != int(FThetaPolynomialType.ANGLE_TO_PIXELDIST):
+            raise ValueError("Ftheta inference requires ANGLE_TO_PIXELDIST or BIDIRECTIONAL reference")
         polynomial = list(coeffs.angle_to_pixeldist_poly)
         linear = list(coeffs.linear_cde)
-        if len(polynomial) != 6 or len(linear) != 3:
-            raise ValueError("Ftheta requires 6 polynomial and 3 linear coefficients")
+        if len(polynomial) != (12 if direct else 6) or len(linear) != 3:
+            raise ValueError("Invalid Ftheta polynomial or linear coefficient count")
         values = [float(value) for value in (*polynomial, *linear, coeffs.max_angle)]
         if not all(math.isfinite(value) for value in values):
             raise ValueError("Ftheta coefficients must be finite")
         if values[0] != 0.0:
             raise ValueError("Ftheta inference requires a zero constant polynomial term")
-        if values[9] <= 0 or abs(values[6] - values[7] * values[8]) < 1e-8:
+        if values[-1] <= 0 or abs(values[-4] - values[-3] * values[-2]) < 1e-8:
             raise ValueError("Ftheta requires positive max_angle and invertible linear_cde")
         return values
 

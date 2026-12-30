@@ -238,19 +238,23 @@ TORCH_LIBRARY(gsplat, m)
         .def(
             torch::init(
                 [](int64_t reference_poly,
-                   std::array<double, FThetaPolynomialDegree> pixeldist_to_angle_poly,
-                   std::array<double, FThetaPolynomialDegree> angle_to_pixeldist_poly,
+                   std::vector<double> pixeldist_to_angle_poly,
+                   std::vector<double> angle_to_pixeldist_poly,
                    double max_angle,
                    std::array<double, 3> linear_cde)
                 {
-                    std::array<float, FThetaPolynomialDegree> pixeldist_to_angle_poly_f;
-                    for(size_t i = 0; i < FThetaPolynomialDegree; ++i)
+                    TORCH_CHECK(reference_poly >= 0 && reference_poly <= 2, "Invalid FTheta mode");
+                    const size_t count = reference_poly == 2 ? FThetaPolynomialDegree : 6;
+                    TORCH_CHECK(pixeldist_to_angle_poly.size() == count && angle_to_pixeldist_poly.size() == count,
+                                "Expected two FTheta polynomials with ", count, " coefficients each");
+                    std::array<float, FThetaPolynomialDegree> pixeldist_to_angle_poly_f{};
+                    for(size_t i = 0; i < count; ++i)
                     {
                         pixeldist_to_angle_poly_f[i] = static_cast<float>(pixeldist_to_angle_poly[i]);
                     }
 
-                    std::array<float, FThetaPolynomialDegree> angle_to_pixeldist_poly_f;
-                    for(size_t i = 0; i < FThetaPolynomialDegree; ++i)
+                    std::array<float, FThetaPolynomialDegree> angle_to_pixeldist_poly_f{};
+                    for(size_t i = 0; i < count; ++i)
                     {
                         angle_to_pixeldist_poly_f[i] = static_cast<float>(angle_to_pixeldist_poly[i]);
                     }
@@ -271,8 +275,8 @@ TORCH_LIBRARY(gsplat, m)
             ),
             "Dataclass constructor",
             {torch::arg("reference_poly")          = 0,
-             torch::arg("pixeldist_to_angle_poly") = std::array<double, FThetaPolynomialDegree>{},
-             torch::arg("angle_to_pixeldist_poly") = std::array<double, FThetaPolynomialDegree>{},
+             torch::arg("pixeldist_to_angle_poly") = std::vector<double>(6),
+             torch::arg("angle_to_pixeldist_poly") = std::vector<double>(6),
              torch::arg("max_angle")               = 0.,
              torch::arg("linear_cde")              = std::array<double, 3>{}}
         )
@@ -287,17 +291,19 @@ TORCH_LIBRARY(gsplat, m)
             "pixeldist_to_angle_poly",
             [](const c10::intrusive_ptr<FThetaCameraDistortionParameters> &self)
             {
-                std::array<double, FThetaPolynomialDegree> pixeldist_to_angle_poly;
-                for(size_t i = 0; i < FThetaPolynomialDegree; ++i)
+                std::vector<double> pixeldist_to_angle_poly(self->coefficient_count());
+                for(size_t i = 0; i < self->coefficient_count(); ++i)
                 {
                     pixeldist_to_angle_poly[i] = static_cast<double>(self->pixeldist_to_angle_poly[i]);
                 }
                 return pixeldist_to_angle_poly;
             },
             [](const c10::intrusive_ptr<FThetaCameraDistortionParameters> &self,
-               const std::array<double, FThetaPolynomialDegree> &pixeldist_to_angle_poly)
+               const std::vector<double> &pixeldist_to_angle_poly)
             {
-                for(size_t i = 0; i < FThetaPolynomialDegree; ++i)
+                TORCH_CHECK(pixeldist_to_angle_poly.size() == self->coefficient_count(), "Invalid backward polynomial length");
+                self->pixeldist_to_angle_poly.fill(0.f);
+                for(size_t i = 0; i < self->coefficient_count(); ++i)
                 {
                     self->pixeldist_to_angle_poly[i] = static_cast<float>(pixeldist_to_angle_poly[i]);
                 }
@@ -307,17 +313,19 @@ TORCH_LIBRARY(gsplat, m)
             "angle_to_pixeldist_poly",
             [](const c10::intrusive_ptr<FThetaCameraDistortionParameters> &self)
             {
-                std::array<double, FThetaPolynomialDegree> angle_to_pixeldist_poly;
-                for(size_t i = 0; i < FThetaPolynomialDegree; ++i)
+                std::vector<double> angle_to_pixeldist_poly(self->coefficient_count());
+                for(size_t i = 0; i < self->coefficient_count(); ++i)
                 {
                     angle_to_pixeldist_poly[i] = static_cast<double>(self->angle_to_pixeldist_poly[i]);
                 }
                 return angle_to_pixeldist_poly;
             },
             [](const c10::intrusive_ptr<FThetaCameraDistortionParameters> &self,
-               const std::array<double, FThetaPolynomialDegree> &angle_to_pixeldist_poly)
+               const std::vector<double> &angle_to_pixeldist_poly)
             {
-                for(size_t i = 0; i < FThetaPolynomialDegree; ++i)
+                TORCH_CHECK(angle_to_pixeldist_poly.size() == self->coefficient_count(), "Invalid forward polynomial length");
+                self->angle_to_pixeldist_poly.fill(0.f);
+                for(size_t i = 0; i < self->coefficient_count(); ++i)
                 {
                     self->angle_to_pixeldist_poly[i] = static_cast<float>(angle_to_pixeldist_poly[i]);
                 }
@@ -356,7 +364,7 @@ TORCH_LIBRARY(gsplat, m)
             [](const c10::intrusive_ptr<FThetaCameraDistortionParameters> &self) -> c10::IValue
             {
                 c10::List<double> p2a_list, a2p_list;
-                for(size_t i = 0; i < FThetaPolynomialDegree; ++i)
+                for(size_t i = 0; i < self->coefficient_count(); ++i)
                 {
                     p2a_list.push_back(static_cast<double>(self->pixeldist_to_angle_poly[i]));
                     a2p_list.push_back(static_cast<double>(self->angle_to_pixeldist_poly[i]));
@@ -396,14 +404,14 @@ TORCH_LIBRARY(gsplat, m)
                 const double max_angle = data[3].toDouble();
                 const auto cde_list    = data[4].toDoubleList();
                 TORCH_CHECK(
-                    p2a_list.size() == FThetaCameraDistortionParameters::PolynomialDegree
-                        && a2p_list.size() == FThetaCameraDistortionParameters::PolynomialDegree,
+                    p2a_list.size() == (ref_poly == 2 ? FThetaPolynomialDegree : 6)
+                        && a2p_list.size() == p2a_list.size(),
                     "FThetaCameraDistortionParameters: polynomial list length ",
                     p2a_list.size(),
                     "/",
                     a2p_list.size(),
                     " (expected ",
-                    FThetaCameraDistortionParameters::PolynomialDegree,
+                    (ref_poly == 2 ? FThetaPolynomialDegree : 6),
                     ")"
                 );
                 TORCH_CHECK(
@@ -412,8 +420,8 @@ TORCH_LIBRARY(gsplat, m)
                     cde_list.size(),
                     " (expected 3)"
                 );
-                std::array<float, FThetaPolynomialDegree> p2a_f, a2p_f;
-                for(size_t i = 0; i < FThetaPolynomialDegree; ++i)
+                std::array<float, FThetaPolynomialDegree> p2a_f{}, a2p_f{};
+                for(size_t i = 0; i < p2a_list.size(); ++i)
                 {
                     p2a_f[i] = static_cast<float>(p2a_list.get(i));
                     a2p_f[i] = static_cast<float>(a2p_list.get(i));

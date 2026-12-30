@@ -6,7 +6,8 @@ namespace higs
 {
 struct FThetaCoefficients
 {
-    float polynomial[6]{};
+    float polynomial[12]{};
+    int degree = 5;
     float linear[3]{1.f, 0.f, 0.f};
     float max_angle = 0.f;
     float max_screen_radius = 0.f;
@@ -43,7 +44,7 @@ inline __device__ bool ftheta_project(
     gsplat::vec2 &mean_2d
 )
 {
-    if(mean.z <= 0.f)
+    if(mean.z <= 0.f && (coeffs.degree == 5 || (mean.x == 0.f && mean.y == 0.f)))
     {
         return false;
     }
@@ -53,9 +54,9 @@ inline __device__ bool ftheta_project(
     {
         return false;
     }
-    float radius = coeffs.polynomial[5];
+    float radius = coeffs.polynomial[coeffs.degree];
     float derivative = 0.f;
-    for(int index = 4; index >= 0; --index)
+    for(int index = coeffs.degree - 1; index >= 0; --index)
     {
         derivative = fmaf(derivative, theta, radius);
         radius = fmaf(radius, theta, coeffs.polynomial[index]);

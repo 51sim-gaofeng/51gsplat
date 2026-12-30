@@ -319,7 +319,7 @@ c10::intrusive_ptr<PyBaseCameraModel<>> PyBaseCameraModel<>::create(
         // Convert polynomial arrays to tensors using from_blob
         torch::Tensor pixeldist_to_angle_poly = torch::from_blob(
                                                     const_cast<float *>(params.pixeldist_to_angle_poly.data()),
-                                                    {static_cast<int64_t>(params.pixeldist_to_angle_poly.size())},
+                                                    {static_cast<int64_t>(params.coefficient_count())},
                                                     torch::kFloat32
         )
                                                     .clone()
@@ -327,7 +327,7 @@ c10::intrusive_ptr<PyBaseCameraModel<>> PyBaseCameraModel<>::create(
 
         torch::Tensor angle_to_pixeldist_poly = torch::from_blob(
                                                     const_cast<float *>(params.angle_to_pixeldist_poly.data()),
-                                                    {static_cast<int64_t>(params.angle_to_pixeldist_poly.size())},
+                                                    {static_cast<int64_t>(params.coefficient_count())},
                                                     torch::kFloat32
         )
                                                     .clone()
@@ -986,17 +986,18 @@ public:
         // FThetaCameraDistortionDeviceParams for the entire batch.  Only the
         // principal point (inside Ks) varies per camera.  Validate that each
         // distortion tensor contains exactly one set of coefficients.
+        const int count = reference_poly == FThetaCameraDistortionParameters::PolynomialType::BIDIRECTIONAL ? 12 : 6;
         TORCH_CHECK(
-            pixeldist_to_angle_poly.numel() == 6,
+            pixeldist_to_angle_poly.numel() == count,
             "PyFThetaCameraModel: pixeldist_to_angle_poly must contain exactly "
-            "6 elements (one set of coefficients shared across all cameras), "
+            , count, " elements (one set of coefficients shared across all cameras), "
             "got ",
             pixeldist_to_angle_poly.numel()
         );
         TORCH_CHECK(
-            angle_to_pixeldist_poly.numel() == 6,
+            angle_to_pixeldist_poly.numel() == count,
             "PyFThetaCameraModel: angle_to_pixeldist_poly must contain exactly "
-            "6 elements (one set of coefficients shared across all cameras), "
+            , count, " elements (one set of coefficients shared across all cameras), "
             "got ",
             angle_to_pixeldist_poly.numel()
         );
@@ -1015,12 +1016,8 @@ public:
             max_angle.numel()
         );
 
-        m_pixeldist_to_angle_poly
-            = normalize_shape<CAMERA, 6>(pixeldist_to_angle_poly, "pixeldist_to_angle_poly", this->m_num_cameras)
-                  .contiguous();
-        m_angle_to_pixeldist_poly
-            = normalize_shape<CAMERA, 6>(angle_to_pixeldist_poly, "angle_to_pixeldist_poly", this->m_num_cameras)
-                  .contiguous();
+        m_pixeldist_to_angle_poly = pixeldist_to_angle_poly.contiguous();
+        m_angle_to_pixeldist_poly = angle_to_pixeldist_poly.contiguous();
         m_linear_cde = normalize_shape<CAMERA, 3>(linear_cde, "linear_cde", this->m_num_cameras).contiguous();
         m_max_angle  = normalize_shape<CAMERA>(max_angle, "max_angle", this->m_num_cameras).contiguous();
 
@@ -1034,7 +1031,9 @@ public:
         auto p2a_ptr               = p2a_cpu.data_ptr<float>();
         auto a2p_ptr               = a2p_cpu.data_ptr<float>();
         auto lcd_ptr               = lcd_cpu.data_ptr<float>();
-        for(int i = 0; i < 6; ++i)
+        dist_params.pixeldist_to_angle_poly = {};
+        dist_params.angle_to_pixeldist_poly = {};
+        for(int i = 0; i < count; ++i)
         {
             dist_params.pixeldist_to_angle_poly[i] = p2a_ptr[i];
             dist_params.angle_to_pixeldist_poly[i] = a2p_ptr[i];

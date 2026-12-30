@@ -100,11 +100,12 @@ struct UnscentedTransformParameters : public torch::CustomClassHolder
 // FTheta Camera Support
 struct FThetaCameraDistortionParameters : public torch::CustomClassHolder
 {
-    static constexpr size_t PolynomialDegree = 6;
+    static constexpr size_t PolynomialDegree = 12;
     enum class PolynomialType
     {
         PIXELDIST_TO_ANGLE,
         ANGLE_TO_PIXELDIST,
+        BIDIRECTIONAL,
     };
 
     FThetaCameraDistortionParameters(
@@ -123,6 +124,7 @@ struct FThetaCameraDistortionParameters : public torch::CustomClassHolder
     }
 
     PolynomialType reference_poly;
+    size_t coefficient_count() const { return reference_poly == PolynomialType::BIDIRECTIONAL ? 12 : 6; }
     std::array<float, PolynomialDegree> pixeldist_to_angle_poly; // backward polynomial
     std::array<float, PolynomialDegree> angle_to_pixeldist_poly; // forward polynomial
     float max_angle;

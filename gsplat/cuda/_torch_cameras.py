@@ -1829,12 +1829,9 @@ class _FThetaCameraModel(_BaseCameraModel):
         # Preconditions
         B = principal_points.shape[:-1]
         assert_shape("principal_points", principal_points, B + (2,))
-        assert (
-            len(dist_params.pixeldist_to_angle_poly) == 6
-        ), "pixeldist_to_angle_poly must have 6 coefficients"
-        assert (
-            len(dist_params.angle_to_pixeldist_poly) == 6
-        ), "angle_to_pixeldist_poly must have 6 coefficients"
+        count = 12 if dist_params.reference_poly == FThetaPolynomialType.BIDIRECTIONAL else 6
+        assert len(dist_params.pixeldist_to_angle_poly) == count
+        assert len(dist_params.angle_to_pixeldist_poly) == count
         assert len(dist_params.linear_cde) == 3, "linear_cde must have 3 coefficients"
 
         super().__init__(width, height, rs_type)
@@ -1906,29 +1903,19 @@ class _FThetaCameraModel(_BaseCameraModel):
                 )
             )  # [B,5]
         else:
-            assert self.reference_poly_type == FThetaPolynomialType.ANGLE_TO_PIXELDIST
-            # Forward poly is reference: derivative of angle_to_pixeldist_poly
+            powers = torch.arange(1, count, device=device, dtype=dtype)
             self.dreference_poly = FullPolynomialProxy(
-                torch.stack(
-                    [
-                        1.0 * self.angle_to_pixeldist_poly.coeffs[..., 1],
-                        2.0 * self.angle_to_pixeldist_poly.coeffs[..., 2],
-                        3.0 * self.angle_to_pixeldist_poly.coeffs[..., 3],
-                        4.0 * self.angle_to_pixeldist_poly.coeffs[..., 4],
-                        5.0 * self.angle_to_pixeldist_poly.coeffs[..., 5],
-                    ],
-                    dim=-1,
-                )
-            )  # [B,5]
+                self.angle_to_pixeldist_poly.coeffs[..., 1:] * powers
+            )
 
         # Postconditions
         assert_shape(
-            "angle_to_pixeldist_poly", self.angle_to_pixeldist_poly.coeffs, B + (6,)
+            "angle_to_pixeldist_poly", self.angle_to_pixeldist_poly.coeffs, B + (count,)
         )
         assert_shape(
-            "pixeldist_to_angle_poly", self.pixeldist_to_angle_poly.coeffs, B + (6,)
+            "pixeldist_to_angle_poly", self.pixeldist_to_angle_poly.coeffs, B + (count,)
         )
-        assert_shape("dreference_poly", self.dreference_poly.coeffs, B + (5,))
+        assert_shape("dreference_poly", self.dreference_poly.coeffs, B + (count - 1,))
         assert_shape("max_angle", self.max_angle, B)
         assert_shape("linear_cde", self.linear_cde, B + (3,))
         assert_shape("principal_points", self.principal_points, B + (2,))
@@ -1946,7 +1933,6 @@ class _FThetaCameraModel(_BaseCameraModel):
         if self.reference_poly_type == FThetaPolynomialType.PIXELDIST_TO_ANGLE:
             flen = 1.0 / self.pixeldist_to_angle_poly.coeffs[..., [1, 1]]
         else:
-            assert self.reference_poly_type == FThetaPolynomialType.ANGLE_TO_PIXELDIST
             flen = self.angle_to_pixeldist_poly.coeffs[..., [1, 1]]
 
         return flen.expand(self.principal_points.shape)
@@ -1975,6 +1961,8 @@ class _FThetaCameraModel(_BaseCameraModel):
 
         # Points behind camera are invalid
         not_behind_camera = cam_ray[..., 2] > 0.0  # [M]
+        if self.reference_poly_type == FThetaPolynomialType.BIDIRECTIONAL:
+            not_behind_camera = not_behind_camera | (cam_ray[..., :2] != 0).any(dim=-1)
 
         # Compute norm of xy components using numerically stable method
         cam_ray_xy_norm = _numerically_stable_norm2(
@@ -2111,7 +2099,10 @@ class _FThetaCameraModel(_BaseCameraModel):
 
         # Evaluate backward polynomial to get θ = f⁻¹(δ)
         # Choice depends on which polynomial is the reference
-        if self.reference_poly_type == FThetaPolynomialType.PIXELDIST_TO_ANGLE:
+        if self.reference_poly_type == FThetaPolynomialType.BIDIRECTIONAL:
+            theta = self.pixeldist_to_angle_poly.eval_horner(delta)
+            converged = (theta >= 0) & (theta <= self.max_angle[..., None])
+        elif self.reference_poly_type == FThetaPolynomialType.PIXELDIST_TO_ANGLE:
             # Backward poly is reference: direct evaluation
             theta = self.pixeldist_to_angle_poly.eval_horner(delta)  # [M]
             converged = torch.ones_like(theta, dtype=torch.bool)  # Always converged

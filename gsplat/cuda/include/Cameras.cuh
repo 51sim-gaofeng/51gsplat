@@ -1611,7 +1611,8 @@ public:
     inline __device__ auto camera_ray_to_image_point_impl(const glm::fvec3 &cam_ray, float margin_factor) const ->
         typename Base::ImagePointReturn
     {
-        if(cam_ray.z <= 0.f)
+        if(cam_ray.z <= 0.f && (parameters.dist.reference_poly != FThetaCameraDistortionParameters::PolynomialType::BIDIRECTIONAL
+                      || (cam_ray.x == 0.f && cam_ray.y == 0.f)))
         {
             return {
                 {0.f, 0.f},
@@ -1649,9 +1650,9 @@ public:
         {
             // bw poly is reference, evaluate its inverse via Newton-based inversion
             delta = eval_poly_inverse_horner_newton<N_NEWTON_ITERATIONS>(
-                PolynomialProxy<PolynomialType::FULL, 6>{parameters.dist.pixeldist_to_angle_poly},
+                PolynomialProxy<PolynomialType::FULL, 12>{parameters.dist.pixeldist_to_angle_poly},
                 PolynomialProxy<PolynomialType::FULL, 5>{dreference_poly},
-                PolynomialProxy<PolynomialType::FULL, 6>{parameters.dist.angle_to_pixeldist_poly},
+                PolynomialProxy<PolynomialType::FULL, 12>{parameters.dist.angle_to_pixeldist_poly},
                 theta,
                 _converged
             );
@@ -1702,20 +1703,21 @@ public:
         // Evaluate backward polynomial to get theta = f^-1(delta) factor
         bool converged;
         float theta;
-        if(parameters.dist.reference_poly == FThetaCameraDistortionParameters::PolynomialType::PIXELDIST_TO_ANGLE)
+        if(parameters.dist.reference_poly != FThetaCameraDistortionParameters::PolynomialType::ANGLE_TO_PIXELDIST)
         {
             // bw is reference, evaluate it directly
-            converged = true;
             theta     = eval_poly_horner(parameters.dist.pixeldist_to_angle_poly, delta);
+            converged = parameters.dist.reference_poly != FThetaCameraDistortionParameters::PolynomialType::BIDIRECTIONAL
+                || (theta >= 0.f && theta <= parameters.dist.max_angle);
         }
         else
         {
             // fw is reference, evaluate its inverse via Newton-based inversion
             converged = false;
             theta     = eval_poly_inverse_horner_newton<N_NEWTON_ITERATIONS>(
-                PolynomialProxy<PolynomialType::FULL, 6>{parameters.dist.angle_to_pixeldist_poly},
+                PolynomialProxy<PolynomialType::FULL, 12>{parameters.dist.angle_to_pixeldist_poly},
                 PolynomialProxy<PolynomialType::FULL, 5>{dreference_poly},
-                PolynomialProxy<PolynomialType::FULL, 6>{parameters.dist.pixeldist_to_angle_poly},
+                PolynomialProxy<PolynomialType::FULL, 12>{parameters.dist.pixeldist_to_angle_poly},
                 delta,
                 converged
             );

@@ -207,21 +207,24 @@ namespace gaussian_render_inference_scene
         higs::FThetaCoefficients ftheta;
         if(camera_model == static_cast<int64_t>(gsplat::CameraModelType::FTHETA))
         {
-            TORCH_CHECK(ftheta_coeffs.size() == 10, "ftheta_coeffs requires 6 polynomial, 3 linear, max_angle");
+            TORCH_CHECK(ftheta_coeffs.size() == 10 || ftheta_coeffs.size() == 16,
+                        "ftheta_coeffs requires 6 or 12 polynomial, 3 linear, max_angle");
+            const auto count = ftheta_coeffs.size() - 4;
             TORCH_CHECK(!radial_coeffs.has_value(), "ftheta does not support radial_coeffs");
             for(size_t index = 0; index < ftheta_coeffs.size(); ++index)
             {
                 TORCH_CHECK(std::isfinite(ftheta_coeffs[index]), "ftheta_coeffs must be finite");
             }
             TORCH_CHECK(ftheta_coeffs[0] == 0.f, "Ftheta inference requires a zero constant polynomial term");
-            TORCH_CHECK(ftheta_coeffs[9] > 0.f, "Ftheta max_angle must be positive");
+            TORCH_CHECK(ftheta_coeffs.back() > 0.f, "Ftheta max_angle must be positive");
             TORCH_CHECK(
-                std::abs(ftheta_coeffs[6] - ftheta_coeffs[7] * ftheta_coeffs[8]) >= 1e-8f,
+                std::abs(ftheta_coeffs[count] - ftheta_coeffs[count + 1] * ftheta_coeffs[count + 2]) >= 1e-8f,
                 "Ftheta linear_cde must be invertible"
             );
-            std::copy_n(ftheta_coeffs.begin(), 6, ftheta.polynomial);
-            std::copy_n(ftheta_coeffs.begin() + 6, 3, ftheta.linear);
-            ftheta.max_angle = ftheta_coeffs[9];
+            ftheta.degree = static_cast<int>(count) - 1;
+            std::copy_n(ftheta_coeffs.begin(), count, ftheta.polynomial);
+            std::copy_n(ftheta_coeffs.begin() + count, 3, ftheta.linear);
+            ftheta.max_angle = ftheta_coeffs.back();
             ftheta.max_screen_radius = static_cast<float>(max_screen_radius);
             ftheta.max_screen_radius_dist = static_cast<float>(max_screen_radius_dist);
         }

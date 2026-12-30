@@ -201,6 +201,7 @@ class RollingShutterType(IntEnum):
 class FThetaPolynomialType(IntEnum):
     PIXELDIST_TO_ANGLE = 0
     ANGLE_TO_PIXELDIST = 1
+    BIDIRECTIONAL = 2
 
 
 UnscentedTransformParameters = _make_lazy_cuda_cls("UnscentedTransformParameters")
